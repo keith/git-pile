@@ -11,15 +11,20 @@ fi
 gitlab_mode_enabled=$(git config --default false --type=bool pile.gitlabModeEnabled)
 
 if [[ $gitlab_mode_enabled = true ]]; then
-  origin_url=$(git remote get-url origin | sed 's/\.git$//')
+  gitlab_remote=origin
+  if git remote get-url mine >/dev/null 2>&1; then
+    gitlab_remote=mine
+  fi
+  gitlab_remote_url=$(git remote get-url --push "$gitlab_remote")
+  gitlab_remote_url=${gitlab_remote_url%.git}
   ssh_pattern="^git@(git\.)?([^:]+):(.+)$"  # git@git.gitlab.companydomain.app:mobile/ios
   https_pattern="^https:\/\/(.+)$"          # https://gitlab.companydomain.app/mobile/ios
-  if [[ $origin_url =~ $ssh_pattern ]]; then
+  if [[ $gitlab_remote_url =~ $ssh_pattern ]]; then
     gitlab_url="https://${BASH_REMATCH[2]}/${BASH_REMATCH[3]}/-/merge_requests/new"
-  elif [[ $origin_url =~ $https_pattern ]]; then
+  elif [[ $gitlab_remote_url =~ $https_pattern ]]; then
     gitlab_url="https://${BASH_REMATCH[1]}/-/merge_requests/new"
   else
-    echo "error: Cannot derive GitLab merge request URL from origin"
+    echo "error: Cannot derive GitLab merge request URL from $gitlab_remote" >&2
     exit 1
   fi
 else
@@ -210,13 +215,13 @@ done
 error_file=$(mktemp)
 if git -C "$worktree_dir" remote get-url mine >/dev/null 2>&1; then
   if git -C "$worktree_dir" push --no-verify $quiet_arg --set-upstream mine "$branch_name"; then
-    # TODO: 'origin' might not be the only option
-    origin_url=$(git -C "$worktree_dir" remote get-url origin)
     # TODO: does gh not support -C either?
     pushd "$worktree_dir" >/dev/null
     if [[ $gitlab_mode_enabled = true ]]; then
       gitlab_create_pr "$branch_name" "$remote_branch_name"
     else
+      # TODO: 'origin' might not be the only option
+      origin_url=$(git remote get-url origin)
       if url=$(gh pr create --fill --repo "$origin_url" --base "$remote_branch_name" "${pr_args[@]:---}" | grep github.com); then
         native_open "$url"
       fi
